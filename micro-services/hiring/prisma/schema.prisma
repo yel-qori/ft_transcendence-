@@ -1,0 +1,177 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+// Looking for ways to speed up your queries, or scale easily with your serverless or edge functions?
+// Try Prisma Accelerate: https://pris.ly/cli/accelerate-init
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum ApplicationStatus {
+    SUBMITTED
+    UNDER_REVIEW
+    SHORTLISTED
+    INTERVIEW
+    ACCEPTED
+    REJECTED
+}
+
+enum InterviewStatus {
+  SCHEDULED
+  COMPLETED
+}
+
+enum InterviewFormat {
+  VIDEO
+  IN_PERSON
+}
+
+model Interview {
+  id              Int             @id @default(autoincrement())
+  applicationId   Int             @unique
+  status          InterviewStatus @default(SCHEDULED)
+  startsAt        DateTime
+  durationMinutes Int
+  timezone        String
+  format          InterviewFormat
+  meetingUrl      String?
+  location        String?
+  scheduledBy     String?
+  completedAt     DateTime?
+  createdAt       DateTime        @default(now())
+  updatedAt       DateTime        @updatedAt
+  application     Application     @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+
+  @@index([status, startsAt])
+}
+
+enum AssignmentState {
+    UNASSIGNED
+    ASSIGNED
+    AWAITING_REASSIGNMENT
+    CLOSED
+}
+
+enum AssignmentAction {
+    BASELINE
+    SHORTLISTED
+    MEMBERSHIP_ENDED
+    REASSIGNED
+    CLOSED
+}
+
+model Application {
+  candidateErased Boolean @default(false)
+    id              Int               @id @default(autoincrement())
+    candidateId     Int?
+    candidateUserId String?           @db.Uuid
+    recruiterId     Int?
+    recruiterUserId String?           @db.Uuid
+    recruiterMembershipId String?     @db.Uuid
+    recruiterCompanyId Int?
+    assignmentState AssignmentState @default(UNASSIGNED)
+    assignmentVersion Int @default(0)
+    chatHandoffPending Boolean @default(false)
+    jobId           Int
+    cvId            Int?
+    applicationNote String?           @db.VarChar(2000)
+    status          ApplicationStatus @default(UNDER_REVIEW)
+    jobTitle        String?
+    companyName     String?
+    employmentType  String?
+    location        String?
+    createdAt       DateTime          @default(now())
+    updatedAt       DateTime          @updatedAt
+
+    cv CV? @relation(fields: [cvId], references: [id], onDelete: Restrict)
+
+    candidateName      String?
+    candidateAvatarUrl String?
+    decidedAt          DateTime?
+    decidedBy          String?
+    interview          Interview?
+    statusHistory ApplicationStatusHistory[]
+    assignmentHistory ApplicationAssignmentHistory[]
+
+    @@unique([candidateId, jobId])
+    @@unique([candidateUserId, jobId])
+    @@index([jobId])
+    @@index([recruiterCompanyId, assignmentState, createdAt, id], map: "Application_assignment_queue_idx")
+    @@index([recruiterMembershipId])
+}
+
+model EndedMembership {
+    membershipId String @id @db.Uuid
+    eventId      String @unique @db.Uuid
+    payload      Json
+    receivedAt   DateTime @default(now())
+}
+
+model ApplicationAssignmentHistory {
+    id                   Int @id @default(autoincrement())
+    applicationId        Int
+    previousRecruiterId  String? @db.Uuid
+    previousMembershipId String? @db.Uuid
+    newRecruiterId       String? @db.Uuid
+    newMembershipId      String? @db.Uuid
+    actorUserId          String? @db.Uuid
+    action               AssignmentAction
+    version              Int
+    createdAt            DateTime @default(now())
+    application          Application @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+
+    @@unique([applicationId, version])
+}
+
+model AssignmentBindingCutover {
+    id          Int      @id
+    completedAt DateTime @default(now())
+}
+
+model ApplicationStatusHistory {
+    pendingNotificationId String? @db.Uuid
+    id            Int               @id @default(autoincrement())
+    applicationId Int
+    fromStatus    ApplicationStatus?
+    toStatus      ApplicationStatus
+    changedBy     String?
+    note          String?
+    createdAt     DateTime          @default(now())
+    application   Application       @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+
+    @@index([applicationId, createdAt])
+}
+
+model CV {
+  id              Int      @id @default(autoincrement())
+  candidateId     Int?
+  candidateUserId String?  @db.Uuid
+  filename        String
+  storageKey      String   @unique
+  sizeBytes       Int
+  isDefault       Boolean  @default(false)
+  deletedAt       DateTime?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@index([candidateId])
+  applications Application[]
+}
+
+model ErasedAccount {
+  userId String @id @db.Uuid
+}
+
+model ErasedCvFile {
+  storageKey String @id
+  userId String @db.Uuid
+
+  @@index([userId])
+}
